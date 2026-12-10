@@ -1,19 +1,26 @@
 import { ghOwner as gh } from './env.js';
 
 const MAGISK_REPO = { owner: 'topjohnwu', repo: 'Magisk' };
-const GRADLE = 'gradle-cache-';
-const GRADLE_BUILD = 'gradle-build-cache-';
-const MACOS = 'sccache-macOS-';
-const LINUX = 'sccache-Linux-';
-const WINDOWS = 'sccache-Windows-';
+const CACHE_KEY_RE = /^(.+)-[0-9a-f]{40,}$/i;
 
 export async function purgeOutdatedCache() {
+  const { data } = await gh.actions.getActionsCacheList({
+    ...MAGISK_REPO,
+    per_page: 100,
+  });
+
+  const groups = new Map<string, typeof data.actions_caches>();
+  for (const cache of data.actions_caches) {
+    const prefix = cache.key?.match(CACHE_KEY_RE)?.[1];
+    if (!prefix) continue;
+    const key = `${cache.ref ?? ''}:${prefix}`;
+    const list = groups.get(key) ?? [];
+    list.push(cache);
+    groups.set(key, list);
+  }
+
   const operations = [];
-  const { data } = await gh.actions.getActionsCacheList(MAGISK_REPO);
-  for (const type of [GRADLE, GRADLE_BUILD, MACOS, LINUX, WINDOWS]) {
-    const caches = data.actions_caches.filter((cache) =>
-      cache.key!.startsWith(type),
-    );
+  for (const caches of groups.values()) {
     caches.sort(
       (a, b) =>
         new Date(a.last_accessed_at!).getTime() -
